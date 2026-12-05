@@ -1,0 +1,17 @@
+{
+  "name": "nikrun-scene-runner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Declarative VS Code and terminal screenshot/video generator for Nikrun repositories",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "bin": {
+    "scene-runner": "./bin/scene-runner.mjs"
+  },
+  "scripts": {
+    "help": "node ./bin/scene-runner.mjs --help"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

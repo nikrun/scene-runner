@@ -1,0 +1,10 @@
+# Dependencies
+node_modules/
+
+# Temporary capture profiles and frames
+.tmp/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
