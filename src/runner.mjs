@@ -39,6 +39,42 @@ async function ensureSidebar(window, visible) {
   }
 }
 
+async function resizeSidebar(window, targetWidth) {
+  const sidebar = window.locator('.part.sidebar')
+  const box = await sidebar.boundingBox().catch(() => null)
+  if (!box) return
+
+  const clamped = Math.max(170, Math.round(targetWidth))
+  if (Math.abs(box.width - clamped) <= 2) return
+
+  const edgeX = box.x + box.width
+  const y = box.y + Math.round(box.height / 2)
+  const sashX = await window
+    .evaluate((targetX) => {
+      let bestX = null
+      let bestDist = Infinity
+      for (const el of document.querySelectorAll('.monaco-sash.vertical')) {
+        const r = el.getBoundingClientRect()
+        if (r.height < 100) continue
+        const cx = r.left + r.width / 2
+        const dist = Math.abs(cx - targetX)
+        if (dist < bestDist) {
+          bestDist = dist
+          bestX = cx
+        }
+      }
+      return bestDist <= 12 ? bestX : null
+    }, edgeX)
+    .catch(() => null)
+
+  const startX = sashX ?? edgeX
+  await window.mouse.move(startX, y)
+  await window.mouse.down()
+  await window.mouse.move(box.x + clamped, y, { steps: 10 })
+  await window.mouse.up()
+  await sleep(250)
+}
+
 async function computeCropRect(window, cropConfig, regionOverride) {
   const region = regionOverride || cropConfig.region || 'workbench'
   const vp = window.viewportSize() || { width: 1080, height: 600 }
@@ -243,6 +279,8 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
 
     if (scene.sidebar === false) {
       await ensureSidebar(window, false)
+    } else if (typeof scene.sidebarWidth === 'number') {
+      await resizeSidebar(window, scene.sidebarWidth)
     }
 
     for (const step of scene.steps) {
@@ -423,6 +461,52 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
 
         case 'wait': {
           await sleep(step.ms)
+          break
+        }
+
+        case 'waitForSelector': {
+          await window
+            .locator(step.selector)
+            .first()
+            .waitFor({ state: step.state || 'visible', timeout: step.timeoutMs ?? 20000 })
+          if (step.settleMs) await sleep(step.settleMs)
+          break
+        }
+
+        case 'clickSymbol': {
+          const occ = step.occurrence || 1
+          const pt = await findSymbolPoint(window, step.text, occ)
+          if (!pt) {
+            throw new Error(`Symbol "${step.text}" (occurrence ${occ}) not found for clickSymbol.`)
+          }
+          await window.mouse.click(pt.x, pt.y, { clickCount: step.clickCount ?? 1 })
+          if (step.waitMs) await sleep(step.waitMs)
+          break
+        }
+
+        case 'clickElement': {
+          let loc = window.locator(step.selector)
+          if (step.text) {
+            const escaped = step.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            loc = loc.filter({ hasText: new RegExp(escaped, 'i') })
+          }
+          loc = loc.first()
+          if (step.subSelector) {
+            loc = loc.locator(step.subSelector).first()
+          }
+          if (step.optional) {
+            try {
+              await loc.waitFor({ state: 'visible', timeout: 1500 })
+              await loc.click()
+              if (step.waitMs) await sleep(step.waitMs)
+            } catch {
+              // Optional UI element not present in current state
+            }
+          } else {
+            await loc.waitFor({ state: 'visible', timeout: 8000 })
+            await loc.click()
+            if (step.waitMs) await sleep(step.waitMs)
+          }
           break
         }
 
