@@ -87,6 +87,32 @@ Additional top-level options supported in scenes and `_defaults.json`:
 - `extraCrops` — Array of `{ outputDir, width, height, region?, offsetX?, offsetY?, includeHeader? }` to export multiple resolutions/crops from a single capture pass.
 - `isolatedNikrunHome` — Temporary `NIKRUN_HOME` folder created fresh before the scene and removed afterwards (ideal for repeatable `nik sdk install` or `install.ps1` demos).
 - `env` — Extra environment variables passed to VS Code and its integrated terminal (e.g. `{ "NIKRUN_NO_MODIFY_PATH": "1" }`).
+- `overlay` — Backend-independent mouse cursor, click ripple, and keystroke badge overlays composited per crop during video encoding (works identically across VS Code, terminal scenes, and `extraCrops`).
+
+### Video Overlays (`overlay`)
+
+Add `overlay` to `_defaults.json` or individual scene files (shorthand booleans like `"cursor": true` are also supported):
+
+```json
+"overlay": {
+  "cursor": {
+    "enabled": true,
+    "scale": 1,
+    "clickRipple": true,
+    "smoothMove": true,
+    "moveDurationMs": 260
+  },
+  "keys": {
+    "enabled": true,
+    "position": "bottom-right",
+    "durationMs": 1300,
+    "fontSize": 14,
+    "shortcutsOnly": false
+  }
+}
+```
+
+Per-step overrides: `showKey` (`false` to suppress a step, `true` to force display on `typeText`/`runCommand`), `keyLabel` (custom chord such as `"Control+Enter"`), and `keyDurationMs`.
 
 ### Example Scene (`vscode-demo.json`)
 

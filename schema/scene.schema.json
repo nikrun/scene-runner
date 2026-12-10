@@ -121,6 +121,50 @@
       "type": "object",
       "description": "Extra VS Code User/settings.json entries merged for this scene."
     },
+    "overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional backend-independent mouse cursor and keystroke overlay rendered during video encoding.",
+      "properties": {
+        "cursor": {
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "scale": { "type": "number", "minimum": 0.25, "maximum": 4 },
+                "clickRipple": { "type": "boolean" },
+                "clickColor": { "type": "string", "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+                "smoothMove": { "type": "boolean" },
+                "moveDurationMs": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "keys": {
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "position": {
+                  "type": "string",
+                  "enum": ["bottom-right", "bottom-left", "bottom-center", "top-right", "top-left"]
+                },
+                "durationMs": { "type": "integer", "minimum": 100 },
+                "fontSize": { "type": "integer", "minimum": 8, "maximum": 48 },
+                "shortcutsOnly": { "type": "boolean" },
+                "fontFamily": { "type": "string" }
+              }
+            }
+          ]
+        }
+      }
+    },
     "video": {
       "type": "object",
       "additionalProperties": false,
@@ -154,7 +198,10 @@
               "path": { "type": "string", "description": "Workspace-relative file path to open." },
               "line": { "type": "integer", "minimum": 1, "description": "Optional line number to scroll into view." },
               "reveal": { "type": "string", "enum": ["center", "top"] },
-              "waitMs": { "type": "integer", "minimum": 0 }
+              "waitMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -165,7 +212,10 @@
               "action": { "const": "gotoLine" },
               "line": { "type": "integer", "minimum": 1 },
               "reveal": { "type": "string", "enum": ["center", "top"] },
-              "waitMs": { "type": "integer", "minimum": 0 }
+              "waitMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -199,7 +249,10 @@
               "action": { "const": "gotoDefinition" },
               "text": { "type": "string", "description": "Optional symbol to click before triggering F12." },
               "occurrence": { "type": "integer", "minimum": 1 },
-              "holdMs": { "type": "integer", "minimum": 0 }
+              "holdMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -223,7 +276,10 @@
               "typeDelayMs": { "type": "integer", "minimum": 0 },
               "waitForText": { "type": "string", "description": "Wait until this text appears in the integrated terminal output." },
               "timeoutMs": { "type": "integer", "minimum": 0, "description": "Maximum wait time in ms for waitForText (default: 120000)." },
-              "waitMs": { "type": "integer", "minimum": 0 }
+              "waitMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -233,7 +289,10 @@
             "properties": {
               "action": { "const": "commandPalette" },
               "command": { "type": "string" },
-              "waitMs": { "type": "integer", "minimum": 0 }
+              "waitMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -242,7 +301,10 @@
             "additionalProperties": false,
             "properties": {
               "action": { "const": "toggleSidebar" },
-              "visible": { "type": "boolean" }
+              "visible": { "type": "boolean" },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -252,7 +314,10 @@
             "properties": {
               "action": { "const": "pressKey" },
               "key": { "type": "string" },
-              "waitMs": { "type": "integer", "minimum": 0 }
+              "waitMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -262,7 +327,10 @@
             "properties": {
               "action": { "const": "typeText" },
               "text": { "type": "string" },
-              "delayMs": { "type": "integer", "minimum": 0 }
+              "delayMs": { "type": "integer", "minimum": 0 },
+              "showKey": { "type": "boolean" },
+              "keyLabel": { "type": "string" },
+              "keyDurationMs": { "type": "integer", "minimum": 100 }
             }
           },
           {
@@ -309,6 +377,18 @@
               "occurrence": { "type": "integer", "minimum": 1 },
               "clickCount": { "type": "integer", "minimum": 1, "maximum": 3 },
               "waitMs": { "type": "integer", "minimum": 0 }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["action", "selector"],
+            "additionalProperties": false,
+            "properties": {
+              "action": { "const": "hoverElement" },
+              "selector": { "type": "string" },
+              "text": { "type": "string" },
+              "moveSteps": { "type": "integer", "minimum": 1 },
+              "holdMs": { "type": "integer", "minimum": 0 }
             }
           },
           {

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { normalizeOverlayConfig } from './overlays.mjs'
 
 const BUILTIN_DEFAULTS = {
   themes: ['dark'],
@@ -21,6 +22,24 @@ const BUILTIN_DEFAULTS = {
     includeHeader: false
   },
   settings: {},
+  overlay: {
+    cursor: {
+      enabled: false,
+      scale: 1,
+      clickRipple: true,
+      clickColor: null,
+      smoothMove: true,
+      moveDurationMs: 260
+    },
+    keys: {
+      enabled: false,
+      position: 'bottom-right',
+      durationMs: 1300,
+      fontSize: 14,
+      shortcutsOnly: false,
+      fontFamily: ''
+    }
+  },
   video: {
     fps: 20,
     quality: 100,
@@ -82,14 +101,27 @@ function findDefaultsFile(startDir) {
   return null
 }
 
+function expandOverlayShorthand(obj) {
+  if (!isPlainObject(obj) || !isPlainObject(obj.overlay)) return obj
+  const overlay = { ...obj.overlay }
+  if (typeof overlay.cursor === 'boolean') {
+    overlay.cursor = { enabled: overlay.cursor }
+  }
+  if (typeof overlay.keys === 'boolean') {
+    overlay.keys = { enabled: overlay.keys }
+  }
+  return { ...obj, overlay }
+}
+
 function loadSingleScene(filePath) {
   const absFile = path.resolve(filePath)
   const sceneDir = path.dirname(absFile)
   const rawScene = JSON.parse(fs.readFileSync(absFile, 'utf8'))
   const defaults = findDefaultsFile(sceneDir)
 
-  let merged = deepMerge(BUILTIN_DEFAULTS, defaults ? defaults.data : {})
-  merged = deepMerge(merged, rawScene)
+  let merged = deepMerge(BUILTIN_DEFAULTS, defaults ? expandOverlayShorthand(defaults.data) : {})
+  merged = deepMerge(merged, expandOverlayShorthand(rawScene))
+  merged.overlay = normalizeOverlayConfig(merged.overlay)
 
   const id = merged.id || path.basename(absFile, '.json')
   if (!Array.isArray(merged.steps) || merged.steps.length === 0) {

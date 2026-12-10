@@ -9,7 +9,8 @@
     "scene-runner": "./bin/scene-runner.mjs"
   },
   "scripts": {
-    "help": "node ./bin/scene-runner.mjs --help"
+    "help": "node ./bin/scene-runner.mjs --help",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "playwright-core": "^1.50.0"

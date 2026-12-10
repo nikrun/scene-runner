@@ -4,6 +4,7 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { _electron as electron } from 'playwright-core'
 import { encodeRecording } from './encoder.mjs'
+import { formatKeyTokens, normalizeOverlayConfig } from './overlays.mjs'
 import {
   resolveFfmpegExecutable,
   resolveShellProfile,
@@ -12,6 +13,87 @@ import {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val))
+}
+
+function recordMouseMove(rec, x, y) {
+  if (!rec) return
+  rec.events.push({ type: 'mouseMove', x, y, timestampSec: performance.now() / 1000 })
+  rec.mousePos = { x, y }
+}
+
+function recordMouseClick(rec, x, y, clickCount = 1) {
+  if (!rec) return
+  const ts = performance.now() / 1000
+  if (!rec.mousePos || Math.hypot(rec.mousePos.x - x, rec.mousePos.y - y) > 0.5) {
+    rec.events.push({ type: 'mouseMove', x, y, timestampSec: ts })
+    rec.mousePos = { x, y }
+  }
+  rec.events.push({ type: 'mouseClick', x, y, clickCount, timestampSec: ts })
+}
+
+function recordKeyEvent(rec, rawKey, step = {}) {
+  if (!rec || step.showKey === false) return
+  const labelSource = step.keyLabel ? step.keyLabel : rawKey
+  const tokens = formatKeyTokens(labelSource)
+  if (tokens.length === 0) return
+  rec.events.push({
+    type: 'keyPress',
+    rawKey,
+    tokens,
+    forceShow: step.showKey === true || Boolean(step.keyLabel),
+    durationMs: step.keyDurationMs,
+    timestampSec: performance.now() / 1000
+  })
+}
+
+async function moveMouseSmooth(window, rec, targetX, targetY, cropRect, overlayConfig, opts = {}) {
+  const steps = Math.max(1, opts.steps ?? 14)
+  if (!rec || !overlayConfig.cursor.enabled || !overlayConfig.cursor.smoothMove) {
+    await window.mouse.move(targetX, targetY, steps > 1 ? { steps } : undefined)
+    recordMouseMove(rec, targetX, targetY)
+    return
+  }
+
+  let startX
+  let startY
+  if (rec.mousePos) {
+    startX = rec.mousePos.x
+    startY = rec.mousePos.y
+  } else {
+    const minX = cropRect ? cropRect.x + 24 : 24
+    const maxX = cropRect ? cropRect.x + cropRect.width - 24 : targetX + 140
+    const minY = cropRect ? cropRect.y + 24 : 24
+    const maxY = cropRect ? cropRect.y + cropRect.height - 24 : targetY + 140
+    startX = clamp(targetX - 110, minX, Math.max(minX, maxX))
+    startY = clamp(targetY + 40, minY, Math.max(minY, maxY))
+    await window.mouse.move(startX, startY)
+    recordMouseMove(rec, startX, startY)
+  }
+
+  const dist = Math.hypot(targetX - startX, targetY - startY)
+  if (dist < 1) {
+    await window.mouse.move(targetX, targetY)
+    recordMouseMove(rec, targetX, targetY)
+    return
+  }
+
+  const durationMs = opts.durationMs ?? overlayConfig.cursor.moveDurationMs
+  const stepDelay = steps > 0 && durationMs > 0 ? Math.max(8, Math.round(durationMs / steps)) : 0
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+    const x = startX + (targetX - startX) * eased
+    const y = startY + (targetY - startY) * eased
+    await window.mouse.move(x, y)
+    recordMouseMove(rec, x, y)
+    if (stepDelay > 0 && i < steps) {
+      await sleep(stepDelay)
+    }
+  }
 }
 
 function buildOutputBase(scene, themeKey, customName) {
@@ -36,7 +118,9 @@ async function ensureSidebar(window, visible) {
   if (currentlyVisible !== visible) {
     await window.keyboard.press('Control+B')
     await sleep(300)
+    return true
   }
+  return false
 }
 
 async function resizeSidebar(window, targetWidth) {
@@ -251,6 +335,7 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
 
   let electronApp
   let activeRecording = null
+  const overlayConfig = normalizeOverlayConfig(scene.overlay)
   const createdOutputs = []
 
   try {
@@ -286,12 +371,16 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
     for (const step of scene.steps) {
       switch (step.action) {
         case 'toggleSidebar': {
-          await ensureSidebar(window, Boolean(step.visible))
+          const changed = await ensureSidebar(window, Boolean(step.visible))
+          if (changed) {
+            recordKeyEvent(activeRecording, 'Control+B', step)
+          }
           break
         }
 
         case 'openFile': {
           await window.locator('.monaco-workbench').click({ position: { x: 400, y: 200 } }).catch(() => {})
+          recordKeyEvent(activeRecording, 'Control+P', step)
           await window.keyboard.press('Control+P')
           const quickInput = window.locator('.quick-input-box input').first()
           await quickInput.waitFor({ state: 'visible', timeout: 8000 })
@@ -325,6 +414,7 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
         }
 
         case 'gotoLine': {
+          recordKeyEvent(activeRecording, 'Control+G', step)
           await window.keyboard.press('Control+G')
           await sleep(200)
           await window.keyboard.type(String(step.line), { delay: 20 })
@@ -377,9 +467,32 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
           if (!pt) {
             throw new Error(`Symbol "${step.text}" (occurrence ${occ}) not visible in editor.`)
           }
-          await window.mouse.move(Math.max(10, pt.x - 140), Math.max(10, pt.y - 40))
-          await sleep(120)
-          await window.mouse.move(pt.x, pt.y, { steps: step.moveSteps ?? 14 })
+          if (!activeRecording || !overlayConfig.cursor.enabled || !overlayConfig.cursor.smoothMove) {
+            await window.mouse.move(Math.max(10, pt.x - 140), Math.max(10, pt.y - 40))
+            await sleep(120)
+            await moveMouseSmooth(window, activeRecording, pt.x, pt.y, cropRect, overlayConfig, {
+              steps: step.moveSteps ?? 14
+            })
+          } else {
+            if (
+              activeRecording.mousePos &&
+              Math.hypot(activeRecording.mousePos.x - pt.x, activeRecording.mousePos.y - pt.y) <= 12
+            ) {
+              await moveMouseSmooth(
+                window,
+                activeRecording,
+                Math.max(cropRect.x + 12, pt.x - 90),
+                Math.max(cropRect.y + 12, pt.y - 30),
+                cropRect,
+                overlayConfig,
+                { steps: 6, durationMs: 100 }
+              )
+              await sleep(80)
+            }
+            await moveMouseSmooth(window, activeRecording, pt.x, pt.y, cropRect, overlayConfig, {
+              steps: step.moveSteps ?? 14
+            })
+          }
           if (step.waitForHover !== false) {
             try {
               await window.locator('.monaco-hover:visible').first().waitFor({ state: 'visible', timeout: 6000 })
@@ -397,9 +510,13 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
             if (!pt) {
               throw new Error(`Symbol "${step.text}" not found for gotoDefinition.`)
             }
+            const cropRect = await computeCropRect(window, scene.crop)
+            await moveMouseSmooth(window, activeRecording, pt.x, pt.y, cropRect, overlayConfig)
             await window.mouse.click(pt.x, pt.y)
+            recordMouseClick(activeRecording, pt.x, pt.y, 1)
             await sleep(200)
           }
+          recordKeyEvent(activeRecording, 'F12', step)
           await window.keyboard.press('F12')
           await sleep(step.holdMs ?? 1500)
           break
@@ -419,6 +536,9 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
 
         case 'runCommand': {
           await window.locator('.part.panel .xterm-helper-textarea').first().focus()
+          if (step.showKey === true || Boolean(step.keyLabel)) {
+            recordKeyEvent(activeRecording, step.keyLabel || step.command, step)
+          }
           const prefix =
             step.clearBefore === false
               ? ''
@@ -444,17 +564,22 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
         }
 
         case 'commandPalette': {
+          recordKeyEvent(activeRecording, 'F1', step)
           await runCommandPalette(window, step.command, step.waitMs ?? 400)
           break
         }
 
         case 'pressKey': {
+          recordKeyEvent(activeRecording, step.key, step)
           await window.keyboard.press(step.key)
           if (step.waitMs) await sleep(step.waitMs)
           break
         }
 
         case 'typeText': {
+          if (step.showKey === true || Boolean(step.keyLabel)) {
+            recordKeyEvent(activeRecording, step.keyLabel || step.text, step)
+          }
           await window.keyboard.type(step.text, { delay: step.delayMs ?? 25 })
           break
         }
@@ -479,8 +604,38 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
           if (!pt) {
             throw new Error(`Symbol "${step.text}" (occurrence ${occ}) not found for clickSymbol.`)
           }
-          await window.mouse.click(pt.x, pt.y, { clickCount: step.clickCount ?? 1 })
+          const cropRect = await computeCropRect(window, scene.crop)
+          const clickCount = step.clickCount ?? 1
+          await moveMouseSmooth(window, activeRecording, pt.x, pt.y, cropRect, overlayConfig)
+          await window.mouse.click(pt.x, pt.y, { clickCount })
+          recordMouseClick(activeRecording, pt.x, pt.y, clickCount)
           if (step.waitMs) await sleep(step.waitMs)
+          break
+        }
+
+        case 'hoverElement': {
+          let loc = window.locator(step.selector)
+          if (step.text) {
+            const escaped = step.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            loc = loc.filter({ hasText: new RegExp(escaped, 'i') })
+          }
+          loc = loc.first()
+          await loc.waitFor({ state: 'visible', timeout: 8000 })
+          const box = await loc.boundingBox()
+          if (!box) {
+            throw new Error(`Element "${step.selector}" has no boundingBox for hoverElement.`)
+          }
+          const cropRect = await computeCropRect(window, scene.crop)
+          await moveMouseSmooth(
+            window,
+            activeRecording,
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+            cropRect,
+            overlayConfig,
+            { steps: step.moveSteps ?? 14 }
+          )
+          await sleep(step.holdMs ?? 1500)
           break
         }
 
@@ -494,17 +649,31 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
           if (step.subSelector) {
             loc = loc.locator(step.subSelector).first()
           }
+          const clickTarget = async () => {
+            await loc.scrollIntoViewIfNeeded().catch(() => {})
+            const box = await loc.boundingBox().catch(() => null)
+            if (box) {
+              const cx = box.x + box.width / 2
+              const cy = box.y + box.height / 2
+              const cropRect = await computeCropRect(window, scene.crop)
+              await moveMouseSmooth(window, activeRecording, cx, cy, cropRect, overlayConfig)
+              await window.mouse.click(cx, cy)
+              recordMouseClick(activeRecording, cx, cy, 1)
+            } else {
+              await loc.click()
+            }
+          }
           if (step.optional) {
             try {
               await loc.waitFor({ state: 'visible', timeout: 1500 })
-              await loc.click()
+              await clickTarget()
               if (step.waitMs) await sleep(step.waitMs)
             } catch {
               // Optional UI element not present in current state
             }
           } else {
             await loc.waitFor({ state: 'visible', timeout: 8000 })
-            await loc.click()
+            await clickTarget()
             if (step.waitMs) await sleep(step.waitMs)
           }
           break
@@ -538,7 +707,9 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
           const recState = {
             name: step.name,
             framesDir: runFramesDir,
-            frames: []
+            frames: [],
+            events: [],
+            mousePos: null
           }
           activeRecording = recState
           await window.screencast.start({
@@ -575,7 +746,10 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
             holdLastMs: step.holdLastMs ?? 800,
             outDir: scene.outputDir,
             baseName,
-            ffmpegPath
+            ffmpegPath,
+            events: activeRecording.events,
+            overlay: overlayConfig,
+            themeKey
           })
           createdOutputs.push(...encoded)
           for (const extra of scene.extraCrops || []) {
@@ -597,7 +771,10 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
               holdLastMs: step.holdLastMs ?? 800,
               outDir: extra.outputDir,
               baseName,
-              ffmpegPath
+              ffmpegPath,
+              events: activeRecording.events,
+              overlay: overlayConfig,
+              themeKey
             })
             createdOutputs.push(...extraEncoded)
           }

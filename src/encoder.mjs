@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { buildVideoTimeline, escapeFfmpegFilterPath, generateOverlayAss } from './overlays.mjs'
 
 function toEven(value) {
   return Math.max(2, Math.floor(value / 2) * 2)
@@ -19,7 +20,10 @@ export function encodeRecording({
   holdLastMs = 800,
   outDir,
   baseName,
-  ffmpegPath
+  ffmpegPath,
+  events = [],
+  overlay = null,
+  themeKey = 'dark'
 }) {
   if (!frames || frames.length === 0) {
     throw new Error(`No frames were captured for "${baseName}".`)
@@ -31,29 +35,34 @@ export function encodeRecording({
   const evenH = toEven(crop.height)
   const cropFilter = `crop=${evenW}:${evenH}:${crop.x}:${crop.y}`
 
-  const rawDeltas = []
-  let rawTotalSec = 0
-  for (let i = 0; i < frames.length - 1; i++) {
-    const dt = Math.max(0.02, Math.min(2.0, frames[i + 1].timestampSec - frames[i].timestampSec))
-    rawDeltas.push(dt)
-    rawTotalSec += dt
-  }
-
-  const timeScale =
-    maxDurationSec && rawTotalSec > maxDurationSec ? maxDurationSec / rawTotalSec : 1
+  const timeline = buildVideoTimeline(frames, { maxDurationSec, holdLastMs })
 
   const ffconcatPath = path.join(framesDir, 'frames.ffconcat')
   const lines = ['ffconcat version 1.0']
   for (let i = 0; i < frames.length; i++) {
-    const dt =
-      i < frames.length - 1
-        ? Math.max(0.02, rawDeltas[i] * timeScale)
-        : Math.max(0.05, holdLastMs / 1000)
+    const dt = timeline.frameDurations[i]
     lines.push(`file '${frames[i].file.replace(/\\/g, '/')}'`)
     lines.push(`duration ${dt.toFixed(4)}`)
   }
   lines.push(`file '${frames[frames.length - 1].file.replace(/\\/g, '/')}'`)
   fs.writeFileSync(ffconcatPath, lines.join('\n'), 'utf8')
+
+  const assContent = generateOverlayAss({
+    events,
+    frames,
+    timeline,
+    crop,
+    outputWidth: evenW,
+    outputHeight: evenH,
+    overlay,
+    themeKey
+  })
+  let assFilter = ''
+  if (assContent) {
+    const assPath = path.join(framesDir, `overlay-${evenW}x${evenH}-${crop.x}x${crop.y}.ass`)
+    fs.writeFileSync(assPath, assContent, 'utf8')
+    assFilter = `,ass='${escapeFfmpegFilterPath(assPath)}'`
+  }
 
   const outputs = []
 
@@ -71,7 +80,7 @@ export function encodeRecording({
           '-i',
           ffconcatPath,
           '-vf',
-          `${cropFilter},fps=24`,
+          `${cropFilter},fps=24${assFilter}`,
           '-c:v',
           'libx264',
           '-preset',
@@ -101,7 +110,7 @@ export function encodeRecording({
           '-i',
           ffconcatPath,
           '-vf',
-          `${cropFilter},fps=24`,
+          `${cropFilter},fps=24${assFilter}`,
           '-c:v',
           'libvpx-vp9',
           '-crf',
@@ -133,7 +142,7 @@ export function encodeRecording({
           '-i',
           ffconcatPath,
           '-vf',
-          `${cropFilter},fps=12,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`,
+          `${cropFilter},fps=12${assFilter},split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`,
           '-loop',
           '0',
           outPath
