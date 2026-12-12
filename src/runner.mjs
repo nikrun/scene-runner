@@ -161,7 +161,11 @@ async function resizeSidebar(window, targetWidth) {
 
 async function computeCropRect(window, cropConfig, regionOverride) {
   const region = regionOverride || cropConfig.region || 'workbench'
-  const vp = window.viewportSize() || { width: 1080, height: 600 }
+  const vp =
+    window.viewportSize() ||
+    (await window
+      .evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+      .catch(() => null)) || { width: 1080, height: 600 }
 
   let baseX = 0
   let baseY = 0
@@ -346,19 +350,16 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
     })
 
     const window = await electronApp.firstWindow()
+    await window.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: 25000 })
     await electronApp.evaluate(
       ({ BrowserWindow }, { w, h }) => {
         const win = BrowserWindow.getAllWindows()[0]
         if (win) {
           win.setContentSize(w, h)
-          win.center()
         }
       },
       { w: winWidth, h: winHeight }
     )
-    await window.setViewportSize({ width: winWidth, height: winHeight })
-
-    await window.locator('.monaco-workbench').waitFor({ state: 'visible', timeout: 25000 })
     await sleep(1200)
     await window.keyboard.press('Escape')
 
