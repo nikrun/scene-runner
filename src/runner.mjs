@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { _electron as electron } from 'playwright-core'
-import { encodeRecording } from './encoder.mjs'
+import { encodeRecording, encodeStill } from './encoder.mjs'
 import { formatKeyTokens, normalizeOverlayConfig } from './overlays.mjs'
 import {
   resolveFfmpegExecutable,
@@ -683,18 +683,28 @@ async function runSceneForTheme(scene, themeKey, packageRoot, ffmpegPath) {
         case 'screenshot': {
           const cropRect = await computeCropRect(window, scene.crop, step.region)
           const baseName = buildOutputBase(scene, themeKey, step.name)
-          const outPath = path.join(scene.outputDir, `${baseName}.png`)
-          await window.screenshot({ path: outPath, clip: cropRect })
-          createdOutputs.push({ path: outPath, bytes: fs.statSync(outPath).size })
+          createdOutputs.push(
+            encodeStill({
+              ffmpegPath,
+              input: await window.screenshot({ clip: cropRect }),
+              outPath: path.join(scene.outputDir, `${baseName}.webp`),
+              lossless: true
+            })
+          )
           for (const extra of scene.extraCrops || []) {
             const extraCrop = await computeCropRect(
               window,
               { ...scene.crop, ...extra },
               step.region || extra.region
             )
-            const extraPath = path.join(extra.outputDir, `${baseName}.png`)
-            await window.screenshot({ path: extraPath, clip: extraCrop })
-            createdOutputs.push({ path: extraPath, bytes: fs.statSync(extraPath).size })
+            createdOutputs.push(
+              encodeStill({
+                ffmpegPath,
+                input: await window.screenshot({ clip: extraCrop }),
+                outPath: path.join(extra.outputDir, `${baseName}.webp`),
+                lossless: true
+              })
+            )
           }
           break
         }

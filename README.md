@@ -16,7 +16,7 @@
 
 ---
 
-**Nikrun Scene Runner** keeps capture automation separate from repository content. Consumer repositories (such as `web`, `vscode`, or `example`) store small declarative JSON scene files in a `scenes/` folder, and `scene-runner` drives an isolated local VS Code instance (with optional `nikrun/vscode` extension loading and a clean integrated shell) to export cropped PNG screenshots, MP4/WebM clips, GIFs, and poster frames.
+**Nikrun Scene Runner** keeps capture automation separate from repository content. Consumer repositories (such as `web`, `vscode`, or `example`) store small declarative JSON scene files in a `scenes/` folder, and `scene-runner` drives an isolated local VS Code instance (with optional `nikrun/vscode` extension loading and a clean integrated shell) to export cropped WebP screenshots, MP4/WebM clips, GIFs, and WebP poster frames.
 
 ---
 
@@ -151,9 +151,9 @@ Per-step overrides: `showKey` (`false` to suppress a step, `true` to force displ
 | `pressKey` | `key`, `waitMs?` | Send a Playwright key chord (e.g. `Escape`, `F12`). |
 | `typeText` | `text`, `delayMs?` | Type raw text into the focused control. |
 | `wait` | `ms` | Wait for a fixed duration in milliseconds. |
-| `screenshot` | `name?`, `region?` | Capture a cropped PNG (`workbench`, `editor`, `terminal`, or `window`). |
+| `screenshot` | `name?`, `region?` | Capture a cropped lossless WebP (`workbench`, `editor`, `terminal`, or `window`). |
 | `recordStart` | `name?`, `fps?`, `quality?` | Start capturing screencast frames. |
-| `recordStop` | `formats?`, `poster?`, `posterFrame?`, `maxDurationSec?`, `holdLastMs?`, `region?` | Stop capture and encode `mp4`, `webm`, `gif`, and optional `-poster.png` (`first` or `last` frame). |
+| `recordStop` | `formats?`, `poster?`, `posterFrame?`, `maxDurationSec?`, `holdLastMs?`, `region?` | Stop capture and encode `mp4`, `webm`, `gif`, and optional `-poster.webp` (lossy, quality 90; `first` or `last` frame). |
 
 ---
 

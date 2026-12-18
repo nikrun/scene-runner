@@ -3,6 +3,23 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { buildVideoTimeline, escapeFfmpegFilterPath, generateOverlayAss } from './overlays.mjs'
 
+// Still images are WebP. Screenshots stand on their own and carry small UI
+// text, so they stay lossless; posters only bridge until the (lossy) video
+// plays, so they use lossy quality 90.
+export const STILL_POSTER_QUALITY = 90
+
+export function encodeStill({ ffmpegPath, input, outPath, lossless, filter }) {
+  const fromBuffer = Buffer.isBuffer(input)
+  const args = ['-y', '-hide_banner', '-loglevel', 'error']
+  args.push(...(fromBuffer ? ['-f', 'image2pipe', '-i', '-'] : ['-i', input]))
+  if (filter) args.push('-vf', filter)
+  args.push('-frames:v', '1', '-c:v', 'libwebp', '-compression_level', '6')
+  args.push(...(lossless ? ['-lossless', '1'] : ['-quality', String(STILL_POSTER_QUALITY)]))
+  args.push(outPath)
+  execFileSync(ffmpegPath, args, { stdio: 'pipe', input: fromBuffer ? input : undefined })
+  return { path: outPath, bytes: fs.statSync(outPath).size }
+}
+
 function toEven(value) {
   return Math.max(2, Math.floor(value / 2) * 2)
 }
@@ -156,13 +173,15 @@ export function encodeRecording({
   if (poster) {
     const posterSource =
       posterFrame === 'last' ? frames[frames.length - 1].file : frames[0].file
-    const posterPath = path.join(outDir, `${baseName}-poster.png`)
-    execFileSync(
-      ffmpegPath,
-      ['-y', '-i', posterSource, '-vf', cropFilter, '-frames:v', '1', posterPath],
-      { stdio: 'pipe' }
+    outputs.push(
+      encodeStill({
+        ffmpegPath,
+        input: posterSource,
+        outPath: path.join(outDir, `${baseName}-poster.webp`),
+        lossless: false,
+        filter: cropFilter
+      })
     )
-    outputs.push({ path: posterPath, bytes: fs.statSync(posterPath).size })
   }
 
   return outputs

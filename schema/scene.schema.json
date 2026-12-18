@@ -178,7 +178,7 @@
             "enum": ["mp4", "webm", "gif"]
           }
         },
-        "poster": { "type": "boolean" },
+        "poster": { "type": "boolean", "description": "Write a lossy WebP poster frame (<name>-poster.webp) next to the video." },
         "crfMp4": { "type": "integer", "minimum": 0, "maximum": 51 },
         "crfWebm": { "type": "integer", "minimum": 0, "maximum": 63 }
       },
@@ -397,7 +397,7 @@
             "additionalProperties": false,
             "properties": {
               "action": { "const": "screenshot" },
-              "name": { "type": "string", "description": "Optional base filename (without extension). Defaults to scene id." },
+              "name": { "type": "string", "description": "Optional base filename (without extension); the screenshot is written as lossless <name>.webp. Defaults to scene id." },
               "region": { "type": "string", "enum": ["workbench", "editor", "terminal", "window"] }
             }
           },
@@ -422,7 +422,7 @@
                 "type": "array",
                 "items": { "type": "string", "enum": ["mp4", "webm", "gif"] }
               },
-              "poster": { "type": "boolean" },
+              "poster": { "type": "boolean", "description": "Write a lossy WebP poster frame (<name>-poster.webp) next to the video." },
               "posterFrame": { "type": "string", "enum": ["first", "last"] },
               "maxDurationSec": { "type": "number", "minimum": 1 },
               "holdLastMs": { "type": "integer", "minimum": 0 },

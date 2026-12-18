@@ -267,6 +267,11 @@ test('encodeRecording renders mp4, webm, gif, and clean poster with dark & light
         assert.ok(fs.existsSync(item.path), `Expected output ${item.path}`)
         assert.ok(item.bytes > 0, `Expected non-empty output ${item.path}`)
       }
+      assert.deepEqual(
+        primary.map((item) => path.basename(item.path)),
+        [`demo-${themeKey}.mp4`, `demo-${themeKey}.webm`, `demo-${themeKey}.gif`, `demo-${themeKey}-poster.webp`]
+      )
+      assert.equal(fs.readFileSync(primary[3].path).toString('ascii', 8, 12), 'WEBP')
 
       const extra = encodeRecording({
         frames,
